@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Smooth Radio">
+<meta name="theme-color" content="#0e2a47">
+<title>Smooth Radio</title>
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<style>
+/* VOICE: ruhig, warm, ein Knopf
+   IDEA: ein Radio am Meer bei Sonnenuntergang
+   PICTURE: der runde Play-Knopf als Sonne über dem Meer
+   COLOUR: Abendblau, Sonnenorange, Weiß
+   LAYOUT: eine Spalte, Knopf in der Mitte, Status darunter */
+:root{--sea:#0e2a47;--deep:#081a2e;--sun:#ff8a3d;--sun2:#ffc061;--ink:#fff}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:linear-gradient(180deg,#1b3d66 0%,var(--sea) 55%,var(--deep) 100%);color:var(--ink);
+  font:17px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;text-align:center;
+  padding:max(24px,env(safe-area-inset-top)) 24px max(24px,env(safe-area-inset-bottom));
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overflow:hidden}
+h1{font-size:34px;line-height:1.05;font-weight:700;letter-spacing:-.01em}
+.sub{opacity:.75;font-size:16px;margin-top:6px}
+.stage{position:relative;width:min(72vw,300px);aspect-ratio:1}
+.stage::after{content:"";position:absolute;left:-30%;right:-30%;bottom:-14%;height:22%;border-radius:50%;
+  background:radial-gradient(closest-side,rgba(255,170,90,.35),transparent);pointer-events:none}
+#play{position:absolute;inset:0;border:0;border-radius:50%;cursor:pointer;
+  background:radial-gradient(circle at 35% 30%,var(--sun2),var(--sun) 60%,#e8622a);
+  box-shadow:0 0 0 10px rgba(255,138,61,.15),0 0 60px rgba(255,138,61,.45),inset 0 -12px 30px rgba(0,0,0,.18);
+  display:grid;place-items:center;transition:transform .15s}
+#play:active{transform:scale(.96)}
+#play:focus-visible{outline:3px solid #fff;outline-offset:8px}
+#play svg{width:38%;height:38%;fill:#fff;filter:drop-shadow(0 2px 6px rgba(0,0,0,.25))}
+.on #play{animation:glow 2.4s ease-in-out infinite}
+@keyframes glow{50%{box-shadow:0 0 0 18px rgba(255,138,61,.1),0 0 90px rgba(255,138,61,.6),inset 0 -12px 30px rgba(0,0,0,.18)}}
+@media(prefers-reduced-motion:reduce){.on #play{animation:none}}
+#status{min-height:1.4em;font-size:17px}
+.hint{font-size:13px;opacity:.6;max-width:320px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Smooth Radio</h1>
+  <p class="sub">Gran Canaria · Kanarische Inseln</p>
+</header>
+
+<div class="stage">
+  <button id="play" aria-label="Abspielen">
+    <svg id="ico" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+</div>
+
+<p id="status" role="status">Tippen zum Abspielen</p>
+<p class="hint">Läuft auch bei gesperrtem Bildschirm und über CarPlay weiter.</p>
+
+<audio id="a" preload="none"></audio>
+
+<script>
+{
+const STREAM = 'https://ec5.yesstreaming.net:3595/stream';
+const a = document.getElementById('a');
+const btn = document.getElementById('play');
+const ico = document.getElementById('ico');
+const st = document.getElementById('status');
+const PLAY = '<path d="M8 5v14l11-7z"/>';
+const STOP = '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>';
+let want = false, retry = 0, timer = null;
+
+const show = (txt, playing) => {
+  st.textContent = txt;
+  ico.innerHTML = playing ? STOP : PLAY;
+  btn.setAttribute('aria-label', playing ? 'Stoppen' : 'Abspielen');
+  document.body.classList.toggle('on', !!playing);
+};
+
+const start = () => {
+  want = true;
+  clearTimeout(timer);
+  // frische Verbindung, damit man live hört und nicht im alten Puffer
+  a.src = STREAM + '?t=' + Date.now();
+  show('Verbinde …', true);
+  a.play().catch(() => { if (want) show('Bitte nochmal tippen', false); want = false; });
+};
+
+const stop = () => {
+  want = false; clearTimeout(timer);
+  a.pause(); a.removeAttribute('src'); a.load();
+  show('Gestoppt', false);
+};
+
+btn.addEventListener('click', () => (want ? stop() : start()));
+
+a.addEventListener('playing', () => { retry = 0; show('Läuft live', true); });
+a.addEventListener('waiting', () => want && show('Puffert …', true));
+
+// Verbindung weg (Funkloch im Auto) → automatisch neu verbinden
+const reconnect = () => {
+  if (!want) return;
+  retry++;
+  const wait = Math.min(2000 * retry, 15000);
+  show('Verbindung weg – neuer Versuch …', true);
+  clearTimeout(timer);
+  timer = setTimeout(() => { if (want) { a.src = STREAM + '?t=' + Date.now(); a.play().catch(() => {}); } }, wait);
+};
+a.addEventListener('error', reconnect);
+a.addEventListener('ended', reconnect);
+a.addEventListener('stalled', () => { clearTimeout(timer); timer = setTimeout(() => { if (want && a.readyState < 3) reconnect(); }, 8000); });
+a.addEventListener('pause', () => { if (want && !a.ended && a.src) { want = false; show('Pausiert', false); } });
+
+// Sperrbildschirm, Kontrollzentrum, CarPlay "Jetzt läuft", Lenkradtasten
+if ('mediaSession' in navigator) {
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: 'Smooth Radio', artist: 'Gran Canaria · Live',
+    artwork: [{ src: 'icon.png', sizes: '512x512', type: 'image/png' }]
+  });
+  navigator.mediaSession.setActionHandler('play', start);
+  navigator.mediaSession.setActionHandler('pause', stop);
+  try { navigator.mediaSession.setActionHandler('stop', stop); } catch (e) {}
+}
+}
+</script>
+</body>
+</html>
